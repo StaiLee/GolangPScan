@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="pTitle pDesc">
+  <title id="pTitle">GolangPScan architecture — parse, fan-out, TCP dial and sorted results</title>
+  <desc id="pDesc">Pipeline reel de main.go : parsePorts transforme la constante portsToScan en liste d'entiers, une goroutine alimente le canal bufferise ports, 100 workers appellent net.Dial, ecrivent le port ou 0 dans results, puis main filtre, trie et affiche.</desc>
+  <defs>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#111922"/>
+      <stop offset="100%" stop-color="#0B1118"/>
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="48%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.085"/>
+      <stop offset="60%" stop-color="#0891B2" stop-opacity="0.035"/>
+      <stop offset="100%" stop-color="#070B0E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="packetGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.7"/>
+      <stop offset="40%" stop-color="#06B6D4" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hexPattern" width="72.00" height="83.138" patternUnits="userSpaceOnUse">
+      <path d="M24.00,0.00 L12.00,20.78 L-12.00,20.78 L-24.00,0.00 L-12.00,-20.78 L12.00,-20.78 Z M24.00,41.57 L12.00,62.35 L-12.00,62.35 L-24.00,41.57 L-12.00,20.78 L12.00,20.78 Z M24.00,83.14 L12.00,103.92 L-12.00,103.92 L-24.00,83.14 L-12.00,62.35 L12.00,62.35 Z M60.00,20.78 L48.00,41.57 L24.00,41.57 L12.00,20.78 L24.00,0.00 L48.00,0.00 Z M60.00,62.35 L48.00,83.14 L24.00,83.14 L12.00,62.35 L24.00,41.57 L48.00,41.57 Z" fill="none" stroke="#06B6D4" stroke-opacity="0.065" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="titleBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="65%" stop-color="#0891B2" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#0891B2" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <style>
+      .sans { font-family: system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', sans-serif; }
+      .mono { font-family: ui-monospace, 'Cascadia Code', 'DejaVu Sans Mono', 'Courier New', monospace; }
+      .title { font-size: 20px; font-weight: 700; fill: #F5F7FA; }
+      .sub { font-size: 15px; font-weight: 400; fill: #B8BCC8; }
+      .code { font-size: 14px; fill: #67E8F9; }
+      .hdr { font-size: 15px; font-weight: 700; letter-spacing: 1.5px; fill: #9CA3AF; }
+      .legend { font-size: 14px; fill: #E5E7EB; }
+      .connector { fill: none; stroke: #06B6D4; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-opacity: 0.85; }
+      .connector-dim { fill: none; stroke: #64748B; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 4 4; }
+    </style>
+    <!-- Packet paths strictly in the corridors between boxes -->
+    <path id="feed-1" d="M280 294 L332 294"/>
+    <path id="feed-2" d="M280 324 L332 324"/>
+    <path id="feed-3" d="M280 354 L332 354"/>
+    <path id="res-open" d="M608 118 L660 118"/>
+    <path id="res-closed" d="M608 168 L660 168"/>
+    <path id="collect-1" d="M908 126 L952 126"/>
+    <path id="collect-2" d="M908 330 L930 330 L930 152 L952 152"/>
+  </defs>
+
+  <rect width="1200" height="500" fill="#070B0E"/>
+  <rect width="1200" height="500" fill="url(#hexPattern)"/>
+  <rect width="1200" height="500" fill="url(#bgGlow)"/>
+
+  <line x1="18" y1="42" x2="1182" y2="42" stroke="#06B6D4" stroke-opacity="0.2" stroke-width="1"/>
+
+  <g class="sans">
+    <rect x="20" y="21" width="8" height="8" fill="#06B6D4" transform="rotate(45 24 25)"/>
+    <text x="35" y="31" class="hdr">01 · CONFIG &amp; PARSE</text>
+    <rect x="324" y="21" width="8" height="8" fill="#06B6D4" transform="rotate(45 328 25)"/>
+    <text x="339" y="31" class="hdr">02 · GOROUTINE POOL</text>
+    <rect x="652" y="21" width="8" height="8" fill="#06B6D4" transform="rotate(45 656 25)"/>
+    <text x="667" y="31" class="hdr">03 · CHANNELS &amp; SYNC</text>
+    <rect x="944" y="21" width="8" height="8" fill="#06B6D4" transform="rotate(45 948 25)"/>
+    <text x="959" y="31" class="hdr">04 · SORT &amp; PRINT</text>
+  </g>
+
+  <!-- Packets moving only inside the empty corridors -->
+  <g>
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/><circle r="1.7" fill="#ECFEFF"/>
+      <animateMotion dur="2.2s" begin="-0.2s" repeatCount="indefinite"><mpath href="#feed-1"/></animateMotion></g>
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/><circle r="1.7" fill="#ECFEFF"/>
+      <animateMotion dur="2.4s" begin="-1.1s" repeatCount="indefinite"><mpath href="#feed-2"/></animateMotion></g>
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/><circle r="1.7" fill="#ECFEFF"/>
+      <animateMotion dur="2.3s" begin="-0.7s" repeatCount="indefinite"><mpath href="#feed-3"/></animateMotion></g>
+
+    <g><circle r="13" fill="url(#packetGlow)"/><circle r="4.5" fill="#22D3EE"/><circle r="1.8" fill="#FFFFFF"/>
+      <animateMotion dur="1.8s" begin="-0.4s" repeatCount="indefinite"><mpath href="#res-open"/></animateMotion></g>
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/>
+      <animateMotion dur="2.1s" begin="-1.5s" repeatCount="indefinite"><mpath href="#res-open"/></animateMotion></g>
+    <circle r="4" fill="#94A3B8">
+      <animateMotion dur="2.0s" begin="-0.9s" repeatCount="indefinite"><mpath href="#res-closed"/></animateMotion></circle>
+
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/><circle r="1.7" fill="#ECFEFF"/>
+      <animateMotion dur="2.0s" begin="-0.5s" repeatCount="indefinite"><mpath href="#collect-1"/></animateMotion></g>
+    <g><circle r="12" fill="url(#packetGlow)"/><circle r="4" fill="#06B6D4"/>
+      <animateMotion dur="2.8s" begin="-1.3s" repeatCount="indefinite"><mpath href="#collect-2"/></animateMotion></g>
+  </g>
+
+  <!-- Cards -->
+  <g>
+    <rect x="28" y="56" width="252" height="176" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="28" y="56" width="252" height="176" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="0s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="29" y="70" width="3" height="148" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="28" y="256" width="252" height="152" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="28" y="256" width="252" height="152" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="0.5s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="29" y="270" width="3" height="124" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="332" y="56" width="276" height="352" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="332" y="56" width="276" height="352" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="1s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="333" y="70" width="3" height="324" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="660" y="56" width="248" height="180" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="660" y="56" width="248" height="180" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="1.5s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="661" y="70" width="3" height="152" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="660" y="260" width="248" height="148" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="660" y="260" width="248" height="148" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="2s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="661" y="274" width="3" height="120" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="952" y="56" width="220" height="180" rx="14" fill="url(#cardGrad)" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="952" y="56" width="220" height="180" rx="14" fill="none" stroke="#06B6D4" stroke-width="1.8" stroke-opacity="0.2">
+      <animate attributeName="stroke-opacity" values="0.12;0.68;0.12" dur="4.8s" begin="2.5s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="953" y="70" width="3" height="152" rx="1.5" fill="#06B6D4" fill-opacity="0.85"/>
+    <rect x="952" y="260" width="220" height="148" rx="14" fill="#080D12" stroke="#06B6D4" stroke-opacity="0.34" stroke-width="1.4"/>
+    <rect x="952" y="260" width="220" height="26" rx="14" fill="#0E1822"/>
+    <circle cx="970" cy="273" r="4" fill="#06B6D4"/>
+    <text x="982" y="278" class="mono" font-size="14" fill="#9CA3AF">stdout · sorted</text>
+  </g>
+
+  <!-- Visible connectors and arrowheads in corridors -->
+  <g class="connector">
+    <path d="M154 232 L154 250"/>
+    <path d="M280 294 L326 294"/>
+    <path d="M280 324 L326 324"/>
+    <path d="M280 354 L326 354"/>
+    <path d="M608 118 L654 118"/>
+    <path d="M908 126 L946 126"/>
+    <path d="M908 330 L930 330 L930 152 L946 152"/>
+  </g>
+  <path d="M608 168 L654 168" class="connector-dim"/>
+  <path d="M784 236 L784 254" fill="none" stroke="#64748B" stroke-width="1.6" stroke-dasharray="4 4"/>
+  <g fill="#06B6D4">
+    <polygon points="149,250 159,250 154,256"/>
+    <polygon points="326,289 332,294 326,299"/>
+    <polygon points="326,319 332,324 326,329"/>
+    <polygon points="326,349 332,354 326,359"/>
+    <polygon points="654,113 660,118 654,123"/>
+    <polygon points="946,121 952,126 946,131"/>
+    <polygon points="946,147 952,152 946,157"/>
+  </g>
+  <polygon points="654,164 660,168 654,172" fill="#94A3B8"/>
+  <polygon points="779,254 789,254 784,260" fill="#64748B"/>
+
+  <!-- Texts -->
+  <g class="sans">
+    <text x="42" y="92" class="title">parsePorts()</text>
+    <text x="42" y="121" class="sub">Const <tspan class="mono code">"1-1024"</tspan></text>
+    <text x="42" y="147" class="sub">Split on <tspan class="mono code">","</tspan> and ranges <tspan class="mono code">a-b</tspan></text>
+    <text x="42" y="173" class="sub">Converted via <tspan class="mono code">strconv.Atoi</tspan></text>
+    <text x="42" y="208" class="mono code">→ []int (ports list)</text>
+
+    <text x="42" y="292" class="title">ports channel</text>
+    <text x="42" y="320" class="mono code">make(chan int, 100)</text>
+    <text x="42" y="346" class="sub">Buffer cap = numWorkers</text>
+    <text x="42" y="376" class="sub">Feeder goroutine → close</text>
+
+    <text x="348" y="92" class="title">Worker pool (×100)</text>
+    <text x="348" y="121" class="mono code">for p := range ports</text>
+    <text x="348" y="147" class="mono code">addr = fmt.Sprintf(..., p)</text>
+    <text x="348" y="173" class="mono code">net.Dial("tcp", addr)</text>
+    <text x="348" y="199" class="sub">Target host fixed: <tspan class="mono code">test.com</tspan></text>
+    <rect x="352" y="216" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="216" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="2.20s" begin="-0.00s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-0.00s" repeatCount="indefinite"/></rect><rect x="352" y="239" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="239" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="2.43s" begin="-0.40s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-0.30s" repeatCount="indefinite"/></rect><rect x="352" y="262" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="262" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="2.66s" begin="-0.80s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-0.60s" repeatCount="indefinite"/></rect><rect x="352" y="285" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="285" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="2.89s" begin="-1.20s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-0.90s" repeatCount="indefinite"/></rect><rect x="352" y="308" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="308" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="3.12s" begin="-1.60s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-1.20s" repeatCount="indefinite"/></rect><rect x="352" y="331" width="236" height="10" rx="5" fill="#0B222C" stroke="#155E75" stroke-width="1"/><rect x="352" y="331" width="70" height="10" rx="5" fill="#06B6D4" opacity="0.45"><animate attributeName="x" values="352;518" dur="3.35s" begin="-2.00s" repeatCount="indefinite"/><animate attributeName="width" values="30;74;30" dur="2.4s" begin="-1.50s" repeatCount="indefinite"/></rect>
+    <text x="348" y="390" class="sub">Tracked by <tspan class="mono code">sync.WaitGroup</tspan></text>
+
+    <text x="674" y="92" class="title">results channel</text>
+    <text x="674" y="121" class="mono code">make(chan int)</text>
+    <text x="674" y="150" class="mono code" fill="#22D3EE">Open → results &lt;- p</text>
+    <text x="674" y="180" class="mono code" fill="#94A3B8">Err  → results &lt;- 0</text>
+    <text x="674" y="212" class="sub">Unbuffered · 0 = failure</text>
+
+    <text x="674" y="296" class="title">Lifecycle</text>
+    <text x="674" y="325" class="sub">Goroutine runs <tspan class="mono code">wg.Wait()</tspan></text>
+    <text x="674" y="351" class="sub">then calls <tspan class="mono code">close(results)</tspan></text>
+    <text x="674" y="380" class="sub">defer wg.Done() per worker</text>
+
+    <text x="966" y="92" class="title">Collector</text>
+    <text x="966" y="120" class="mono code">for port := range</text>
+    <text x="966" y="141" class="mono code">results {</text>
+    <text x="966" y="168" class="mono code">if port != 0 { ... }</text>
+    <text x="966" y="196" class="mono code">sort.Ints(openPorts)</text>
+
+    <text x="968" y="322" class="mono" font-size="17" fill="#67E8F9">22 open</text>
+    <text x="968" y="350" class="mono" font-size="17" fill="#67E8F9">80 open</text>
+    <text x="968" y="378" class="mono" font-size="17" fill="#67E8F9">443 open</text>
+  </g>
+
+  <!-- Legend -->
+  <circle cx="30" cy="452" r="11" fill="url(#packetGlow)"/>
+  <circle cx="30" cy="452" r="4.5" fill="#22D3EE"/>
+  <text x="44" y="457" class="sans legend">open port (<tspan class="mono code">results &lt;- p</tspan>)</text>
+
+  <circle cx="276" cy="452" r="4.5" fill="#94A3B8"/>
+  <text x="290" y="457" class="sans legend">closed / error (<tspan class="mono code">results &lt;- 0</tspan>)</text>
+
+  <rect x="542" y="445" width="13" height="13" rx="3" fill="none" stroke="#06B6D4" stroke-width="1.5"/>
+  <text x="564" y="457" class="sans legend">channels + WaitGroup</text>
+
+  <line x1="756" y1="452" x2="782" y2="452" stroke="#06B6D4" stroke-width="2"/>
+  <text x="792" y="457" class="sans legend">compile-time constants · no CLI flags yet</text>
+
+  <rect x="18" y="478" width="1164" height="2" fill="url(#titleBar)" opacity="0.6"/>
+</svg>
